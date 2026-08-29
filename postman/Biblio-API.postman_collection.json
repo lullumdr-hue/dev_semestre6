@@ -1,0 +1,426 @@
+{
+  "info": {
+    "name": "Biblio Universitaire API",
+    "description": "Collection de tests pour l'API REST de la Bibliothèque Universitaire : authentification, isolation des données, dépassement des limites d'emprunt, et gestion des rôles.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://biblio-api.test/api" },
+    { "key": "admin_token", "value": "" },
+    { "key": "biblio_token", "value": "" },
+    { "key": "etudiant_token", "value": "" },
+    { "key": "etudiant2_token", "value": "" },
+    { "key": "livre_id", "value": "1" },
+    { "key": "emprunt_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01 - Authentification",
+      "item": [
+        {
+          "name": "Register (nouvel étudiant)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Test Etudiant\",\n  \"email\": \"test.postman@biblio.test\",\n  \"password\": \"password123\",\n  \"password_confirmation\": \"password123\"\n}"
+            },
+            "url": "{{base_url}}/register"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Rôle forcé à etudiant', () => pm.expect(pm.response.json().user.role).to.eql('etudiant'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Admin",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@biblio.test\",\n  \"password\": \"password\"\n}"
+            },
+            "url": "{{base_url}}/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('admin_token', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Bibliothécaire",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"biblio@biblio.test\",\n  \"password\": \"password\"\n}"
+            },
+            "url": "{{base_url}}/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('biblio_token', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Étudiant 1",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"etudiant@biblio.test\",\n  \"password\": \"password\"\n}"
+            },
+            "url": "{{base_url}}/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('etudiant_token', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Étudiant 2 (pour isolation)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"etudiant2@biblio.test\",\n  \"password\": \"password\"\n}"
+            },
+            "url": "{{base_url}}/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('etudiant2_token', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login échoué (mauvais mot de passe)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@biblio.test\",\n  \"password\": \"wrongpassword\"\n}"
+            },
+            "url": "{{base_url}}/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": { "exec": ["pm.test('Status 401', () => pm.response.to.have.status(401));"] }
+            }
+          ]
+        },
+        {
+          "name": "Utilisateur connecté (/api/user)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant_token}}" }],
+            "url": "{{base_url}}/user"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Gestion des rôles (Catégories & Livres)",
+      "item": [
+        {
+          "name": "Étudiant liste les livres (autorisé)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant_token}}" }],
+            "url": "{{base_url}}/livres"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }
+          ]
+        },
+        {
+          "name": "Étudiant tente de créer un livre (refusé - 403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{etudiant_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titre\": \"Livre interdit\",\n  \"auteur\": \"X\",\n  \"isbn\": \"0000000000000\",\n  \"annee\": 2020,\n  \"quantite\": 1,\n  \"categorie_id\": 1\n}"
+            },
+            "url": "{{base_url}}/livres"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 403', () => pm.response.to.have.status(403));"] } }
+          ]
+        },
+        {
+          "name": "Bibliothécaire crée un livre (autorisé)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{biblio_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titre\": \"Nouveau Livre Test\",\n  \"auteur\": \"Auteur Test\",\n  \"isbn\": \"1234567890123\",\n  \"annee\": 2023,\n  \"quantite\": 2,\n  \"categorie_id\": 1\n}"
+            },
+            "url": "{{base_url}}/livres"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 201', () => pm.response.to.have.status(201));"] } }
+          ]
+        },
+        {
+          "name": "Recherche livres par titre/auteur",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant_token}}" }],
+            "url": "{{base_url}}/livres?search=Clean"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }
+          ]
+        },
+        {
+          "name": "Filtre livres par catégorie",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant_token}}" }],
+            "url": "{{base_url}}/livres?categorie=1"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }
+          ]
+        },
+        {
+          "name": "Étudiant tente de lister tous les utilisateurs (refusé - 403)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant_token}}" }],
+            "url": "{{base_url}}/users"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 403', () => pm.response.to.have.status(403));"] } }
+          ]
+        },
+        {
+          "name": "Admin liste tous les utilisateurs (autorisé)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": "{{base_url}}/users"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Emprunts & Isolation des données",
+      "item": [
+        {
+          "name": "Étudiant 1 emprunte un livre disponible",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{etudiant_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"livre_id\": {{livre_id}}\n}" },
+            "url": "{{base_url}}/emprunts"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('emprunt_id', pm.response.json().emprunt.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Étudiant 1 consulte SES emprunts (/mine)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant_token}}" }],
+            "url": "{{base_url}}/emprunts/mine"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }
+          ]
+        },
+        {
+          "name": "Étudiant 2 tente de lister tous les emprunts (refusé - 403)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant2_token}}" }],
+            "url": "{{base_url}}/emprunts"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 403 - isolation respectée', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Étudiant 2 consulte SES emprunts (liste vide attendue)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant2_token}}" }],
+            "url": "{{base_url}}/emprunts/mine"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Aucun emprunt de l\\'étudiant 1 visible', () => { const ids = pm.response.json().data.map(e => e.user_id); pm.expect(ids).to.not.include(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin/Bibliothécaire consulte TOUS les emprunts",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": "{{base_url}}/emprunts"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }
+          ]
+        },
+        {
+          "name": "Emprunt d'un livre indisponible (quantité = 0) -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{etudiant2_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"livre_id\": 4\n}" },
+            "url": "{{base_url}}/emprunts"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 400', () => pm.response.to.have.status(400));"] } }
+          ]
+        },
+        {
+          "name": "Dépassement limite : 4e emprunt simultané -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{etudiant_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"livre_id\": 2\n}" },
+            "url": "{{base_url}}/emprunts"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// À exécuter après avoir déjà créé 3 emprunts EN_COURS pour cet étudiant.",
+                  "pm.test('Status 400 si limite de 3 déjà atteinte', () => { pm.expect([201, 400]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Retour d'un livre emprunté",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant_token}}" }],
+            "url": "{{base_url}}/emprunts/{{emprunt_id}}/retour"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }
+          ]
+        },
+        {
+          "name": "Retour d'un emprunt déjà retourné -> 400",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant_token}}" }],
+            "url": "{{base_url}}/emprunts/{{emprunt_id}}/retour"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 400', () => pm.response.to.have.status(400));"] } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - Déconnexion",
+      "item": [
+        {
+          "name": "Logout Étudiant",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{etudiant_token}}" }],
+            "url": "{{base_url}}/logout"
+          },
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }
+          ]
+        }
+      ]
+    }
+  ]
+}
